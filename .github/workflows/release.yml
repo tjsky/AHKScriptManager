@@ -50,8 +50,16 @@ jobs:
 
           New-Item -ItemType Directory -Force -Path dist | Out-Null
           $work = Join-Path $env:RUNNER_TEMP 'ahk'
-          & (Join-Path $work 'compiler\Ahk2Exe.exe') /in ScriptManager.ahk /out dist\ScriptManager.exe /base (Join-Path $work 'AutoHotkey64.exe') /icon favicon.ico /silent verbose
-          if ($LASTEXITCODE -ne 0) { throw "Ahk2Exe failed with exit code $LASTEXITCODE" }
+          $ahkArgs = @(
+            '/in', 'ScriptManager.ahk',
+            '/out', 'dist\ScriptManager.exe',
+            '/base', (Join-Path $work 'AutoHotkey64.exe'),
+            '/icon', 'favicon.ico',
+            '/silent', 'verbose'
+          )
+          $p = Start-Process -FilePath (Join-Path $work 'compiler\Ahk2Exe.exe') -ArgumentList $ahkArgs -Wait -PassThru -NoNewWindow
+          if ($p.ExitCode -ne 0) { throw "Ahk2Exe failed with exit code $($p.ExitCode)" }
+          if (-not (Test-Path 'dist\ScriptManager.exe')) { throw 'dist\ScriptManager.exe was not produced' }
 
       - name: Package
         shell: pwsh
