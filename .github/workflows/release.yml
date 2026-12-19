@@ -1,0 +1,84 @@
+name: Build and Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  AHK_VERSION: 2.0.34
+  AHK2EXE_TAG: Ahk2Exe1.1.37.02a2
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download AutoHotkey and Ahk2Exe
+        shell: pwsh
+        run: |
+          $work = Join-Path $env:RUNNER_TEMP 'ahk'
+          New-Item -ItemType Directory -Force -Path $work, (Join-Path $work 'compiler') | Out-Null
+
+          $ahkUrl = "https://github.com/AutoHotkey/AutoHotkey/releases/download/v$env:AHK_VERSION/AutoHotkey_$env:AHK_VERSION.zip"
+          $ahkZip = Join-Path $env:RUNNER_TEMP 'AutoHotkey.zip'
+          Invoke-WebRequest -Uri $ahkUrl -OutFile $ahkZip
+          Expand-Archive -Path $ahkZip -DestinationPath $work -Force
+
+          $compilerUrl = "https://github.com/AutoHotkey/Ahk2Exe/releases/download/$env:AHK2EXE_TAG/$env:AHK2EXE_TAG.zip"
+          $compilerZip = Join-Path $env:RUNNER_TEMP 'Ahk2Exe.zip'
+          Invoke-WebRequest -Uri $compilerUrl -OutFile $compilerZip
+          Expand-Archive -Path $compilerZip -DestinationPath (Join-Path $work 'compiler') -Force
+
+      - name: Stamp version and compile
+        shell: pwsh
+        run: |
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -match '^v(\d+\.\d+\.\d+)') {
+            $ver = "$($Matches[1]).0"
+            $path = 'ScriptManager.ahk'
+            $content = Get-Content -Path $path -Raw -Encoding UTF8
+            $content = $content -replace '(?m)^;@Ahk2Exe-SetVersion [\d.]+', ";@Ahk2Exe-SetVersion $ver"
+            Set-Content -Path $path -Value $content -Encoding UTF8 -NoNewline
+            Write-Host "Version stamped: $ver"
+          }
+
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          $work = Join-Path $env:RUNNER_TEMP 'ahk'
+          & (Join-Path $work 'compiler\Ahk2Exe.exe') /in ScriptManager.ahk /out dist\ScriptManager.exe /base (Join-Path $work 'AutoHotkey64.exe') /icon favicon.ico /silent verbose
+          if ($LASTEXITCODE -ne 0) { throw "Ahk2Exe failed with exit code $LASTEXITCODE" }
+
+      - name: Package
+        shell: pwsh
+        run: |
+          Copy-Item ScriptManager.ahk, favicon.ico, README.md, LICENSE -Destination dist
+          Copy-Item docs -Destination dist -Recurse
+          $tag = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME } else { 'dev' }
+          Compress-Archive -Path (Join-Path 'dist' '*') -DestinationPath "AHKScriptManager-$tag.zip" -Force
+          Get-ChildItem dist | Format-Table Name, Length
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AHKScriptManager-build
+          path: |
+            dist/ScriptManager.exe
+            dist/ScriptManager.ahk
+            dist/favicon.ico
+            AHKScriptManager-*.zip
+
+      - name: Create GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            dist/ScriptManager.exe
+            dist/ScriptManager.ahk
+            dist/favicon.ico
+            AHKScriptManager-*.zip

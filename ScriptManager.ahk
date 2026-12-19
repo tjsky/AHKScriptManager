@@ -1,0 +1,1020 @@
+#Requires AutoHotkey v2.0
+#SingleInstance Force
+if FileExist(A_ScriptDir "\favicon.ico") {
+    TraySetIcon(A_ScriptDir "\favicon.ico")
+} else if A_IsCompiled {
+    TraySetIcon(A_ScriptFullPath)
+}
+
+; ==========================================
+; 提权为管理员权限
+; ==========================================
+if !A_IsAdmin {
+    try {
+        Run('*RunAs "' A_AhkPath '" "' A_ScriptFullPath '"')
+    } catch {
+        MsgBox("请以管理员权限运行脚本管理器！", "权限不足", "IconX")
+    }
+    ExitApp()
+}
+
+; ==========================================
+; 编译为 exe 时的兼容设计
+; ==========================================
+;@Ahk2Exe-SetName AHK 脚本管理器
+;@Ahk2Exe-SetDescription AHK脚本统一运行管理工具
+;@Ahk2Exe-SetVersion 1.0.0.0
+;@Ahk2Exe-SetOrigFilename ScriptManager
+;@Ahk2Exe-SetCompanyName 秋风于渭水
+;@Ahk2Exe-SetCopyright Copyright © 2026 去年夏天（tjsky）
+;@Ahk2Exe-SetLanguage 0X0804
+
+GetSystemAhkPath() {
+    if !A_IsCompiled {
+        return A_AhkPath
+    }
+    
+    try {
+        installDir := RegRead("HKLM\SOFTWARE\AutoHotkey", "InstallDir")
+        if FileExist(installDir "\v2\AutoHotkey64.exe") {
+            return installDir "\v2\AutoHotkey64.exe"
+        }
+        if FileExist(installDir "\AutoHotkey64.exe") {
+            return installDir "\AutoHotkey64.exe"
+        }
+    } catch {
+    }
+    
+    if FileExist(A_ProgramFiles "\AutoHotkey\v2\AutoHotkey64.exe") {
+        return A_ProgramFiles "\AutoHotkey\v2\AutoHotkey64.exe"
+    }
+    
+    return ""
+}
+
+; ==========================================
+; 模块一：初始化
+; ==========================================
+Global SystemAhkPath := GetSystemAhkPath()
+Global ScriptDir := A_ScriptDir "\scripts"
+Global ConfigFile := A_ScriptDir "\config.ini"
+Global BackupDir := A_ScriptDir "\backup"
+Global ManagedScripts := []  
+Global ProcessGuard := Map() 
+Global CurrentLang := "zh" 
+Global MainGui := ""
+Global LV := ""
+Global IL_Status := 0 
+Global bRetainScriptsOnExit := false 
+
+Global L := Map()
+L["zh"] := Map("Status", "状态", "Name", "名称", "Type", "类型", "HK", "快捷键", "PID", "PID", "Run", "运行", "Stop", "关闭", "Restart", "重启", "Daemon", "自启", "Once", "一次性", "Normal", "常规", "SetHK", "设置快捷键", "Edit", "编辑", "ChangeType", "修改类型", "SubMenu", "触发原生菜单", "DblClick", "触发原生双击", "Reload", "重载", "ExitRetain", "退出管理器 (保留脚本运行)", "ExitAll", "完全退出 (结束所有子脚本)", "CloseAll", "关闭所有", "Close", "关闭", "Scripts", "原脚本菜单", "DblMenu", "原脚本双击", "Manager", "AHK脚本管理器", "LangSwitch", "Switch to English", "MenuHook", "启用菜单穿透", "HookMsg", "该脚本未开启菜单穿透，请通过系统原生托盘图标操作，或在管理器中右键开启菜单穿透。", "RunAsAdmin", "以管理员权限运行", "OpenDir", "脚本目录", "Locate", "定位脚本")
+L["en"] := Map("Status", "Status", "Name", "Name", "Type", "Type", "HK", "Hotkey", "PID", "PID", "Run", "Run", "Stop", "Close", "Restart", "Restart", "Daemon", "Daemon", "Once", "One-shot", "Normal", "Normal", "SetHK", "Set Hotkey", "Edit", "Edit", "ChangeType", "Change Type", "SubMenu", "Original Menu", "DblClick", "Native Double Click", "Reload", "Reload", "ExitRetain", "Exit Manager (Retain Scripts)", "ExitAll", "Exit All (Close Scripts)", "CloseAll", "Close All", "Close", "Close", "Scripts", "Original Menus", "DblMenu", "Double Click Menu", "Manager", "AHK Process Manager", "LangSwitch", "切换为中文", "MenuHook", "Enable Menu Hook", "HookMsg", "Menu Hook disabled for this script. Use its native tray icon or enable the hook in the manager.", "RunAsAdmin", "Run as Administrator", "OpenDir", "Scripts Folder", "Locate", "Locate Script")
+
+if !DirExist(ScriptDir) {
+    DirCreate(ScriptDir)
+}
+
+if !DirExist(BackupDir) {
+    DirCreate(BackupDir)
+}
+
+if !FileExist(ConfigFile) {
+    FileAppend("[Daemons]`r`n[Hotkeys]`r`n[Hooks]`r`n[Admin]`r`n[Settings]`r`nLang=zh`r`n", ConfigFile, "UTF-8")
+}
+
+CurrentLang := IniRead(ConfigFile, "Settings", "Lang", "zh")
+
+IsDarkMode() {
+    try {
+        return !RegRead("HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "AppsUseLightTheme", 1)
+    } catch {
+        return false
+    }
+}
+
+; ==========================================
+; 模块二：核心逻辑
+; ==========================================
+ScanScripts() {
+    Global ManagedScripts
+    oldScripts := ManagedScripts
+    ManagedScripts := []
+    
+    daemonData := IniRead(ConfigFile, "Daemons", , "")
+    hotkeyData := IniRead(ConfigFile, "Hotkeys", , "")
+    hookData := IniRead(ConfigFile, "Hooks", , "")
+    adminData := IniRead(ConfigFile, "Admin", , "")
+    
+    KnownDaemons := Map()
+    KnownHotkeys := Map()
+    KnownHooks := Map()
+    KnownAdmins := Map()
+    
+    for k, v in StrSplit(daemonData, "`n", "`r") {
+        parts := StrSplit(v, "=")
+        if (parts.Length >= 1 && parts[1] != "") {
+            KnownDaemons[parts[1]] := true
+        }
+    }
+    
+    for k, v in StrSplit(hotkeyData, "`n", "`r") {
+        parts := StrSplit(v, "=")
+        if (parts.Length == 2 && parts[1] != "") {
+            KnownHotkeys[parts[1]] := parts[2]
+        }
+    }
+    
+    for k, v in StrSplit(hookData, "`n", "`r") {
+        parts := StrSplit(v, "=")
+        if (parts.Length >= 1 && parts[1] != "") {
+            KnownHooks[parts[1]] := true
+        }
+    }
+    
+    for k, v in StrSplit(adminData, "`n", "`r") {
+        parts := StrSplit(v, "=")
+        if (parts.Length >= 1 && parts[1] != "") {
+            KnownAdmins[parts[1]] := true
+        }
+    }
+
+    Loop Files, ScriptDir "\*.*", "R" {
+        ext := StrLower(A_LoopFileExt)
+        if (ext != "ahk" && ext != "exe") {
+            continue
+        }
+        
+        relPath := StrReplace(A_LoopFileFullPath, ScriptDir "\", "")
+        StrReplace(relPath, "\", "", , &dirDepth)
+        
+        if (dirDepth > 2) {
+            continue
+        }
+            
+        fileName := A_LoopFileName
+        fullPath := A_LoopFileFullPath
+        prefix := SubStr(fileName, 1, 1)
+        
+        type := ""
+        if (prefix == "!") {
+            type := "Once"
+        } else if (prefix == "+") {
+            type := "Normal"
+        } else {
+            if KnownDaemons.Has(fileName) {
+                type := "Daemon"
+            } else {
+                newName := "+" fileName
+                newPath := A_LoopFileDir "\" newName
+                try {
+                    FileMove(fullPath, newPath)
+                }
+                fullPath := newPath
+                fileName := newName
+                type := "Normal"
+            }
+        }
+        
+        SplitPath(fileName, , , , &nameNoExt)
+        rawName := RegExReplace(nameNoExt, "^[!+]+") 
+        SplitPath(relPath, , &outDir)
+        
+        displayName := rawName
+        if (outDir != "") {
+            if (outDir != rawName && outDir != nameNoExt) {
+                displayName := outDir "\" rawName
+            }
+        }
+        
+        ; 不要注入 exe 文件
+        isHookedPhysically := false
+        isHookedConfig := false
+        
+        if (ext == "ahk") {
+            scriptContent := FileRead(fullPath, "UTF-8")
+            isHookedPhysically := InStr(scriptContent, "; === AHKManager Hook Start ===")
+            isHookedConfig := KnownHooks.Has(fileName)
+            
+            if (isHookedPhysically != isHookedConfig) {
+                if (isHookedPhysically) {
+                    IniWrite("1", ConfigFile, "Hooks", fileName)
+                } else {
+                    IniDelete(ConfigFile, "Hooks", fileName)
+                }
+            }
+        }
+        
+        currPID := 0
+        for idx, s in oldScripts {
+            if (s.Path == fullPath && s.PID && ProcessExist(s.PID)) {
+                currPID := s.PID
+                break
+            }
+        }
+        
+        boundHK := ""
+        if KnownHotkeys.Has(fileName) {
+            boundHK := KnownHotkeys[fileName]
+        }
+        
+        scriptObj := {}
+        scriptObj.Name := fileName
+        scriptObj.DisplayName := displayName
+        scriptObj.Path := fullPath
+        scriptObj.Ext := ext
+        scriptObj.Type := type
+        scriptObj.PID := currPID
+        scriptObj.Hotkey := boundHK
+        scriptObj.Hooked := isHookedPhysically
+        scriptObj.IsAdmin := KnownAdmins.Has(fileName)
+        
+        ManagedScripts.Push(scriptObj)
+        
+        if (boundHK != "") {
+            RegisterScriptHotkey(scriptObj, boundHK)
+        }
+    }
+    UpdateTrayMenu()
+}
+
+BackupScript(filePath, content) {
+    SplitPath(filePath, &nameOnly)
+    Loop Files, BackupDir "\" nameOnly ".*.bak" {
+        try {
+            bakContent := FileRead(A_LoopFileFullPath, "UTF-8")
+            if (bakContent == content) {
+                return
+            }
+        }
+    }
+    timestamp := FormatTime(, "yyyyMMdd_HHmmss")
+    dest := BackupDir "\" nameOnly "." timestamp ".bak"
+    try {
+        FileAppend(content, dest, "UTF-8")
+    }
+}
+
+ApplyHook(s, enable) {
+    if (s.Ext == "exe") {
+        MsgBox("只支持注入AHK脚本，编译后的可执行文件(.exe)不支持自动注入菜单穿透！", "操作限制", "Iconi T2")
+        return
+    }
+    if (s.Hooked == enable) {
+        return
+    }
+    
+    c := FileRead(s.Path, "UTF-8")
+    
+    if (enable) {
+        BackupScript(s.Path, c)
+        isV2 := RegExMatch(c, "i)#Requires\s+AutoHotkey\s+v2") || InStr(c, "A_TrayMenu")
+        hookCode := "`r`n; === AHKManager Hook Start ===`r`n"
+        if (isV2) {
+            hookCode := hookCode "A_IconHidden := 1`r`nOnMessage(0x5555, __MenuHook)`r`n__MenuHook(w, l, msg, hwnd) {`r`n    if (w == 1) {`r`n        try A_TrayMenu.Show()`r`n    } else if (w == 2) {`r`n        A_IconHidden := 0`r`n        prev := A_DetectHiddenWindows`r`n        DetectHiddenWindows(true)`r`n        try PostMessage(0x404, 0, 0x0203,, `"ahk_id `" A_ScriptHwnd)`r`n        DetectHiddenWindows(prev)`r`n        SetTimer(() => (A_IconHidden := 1), -50)`r`n    }`r`n}`r`n"
+        } else {
+            hookCode := hookCode "Menu, Tray, NoIcon`r`nOnMessage(0x5555, `"__MenuHook`")`r`n__MenuHook(w, l) {`r`n    if (w == 1) {`r`n        try Menu, Tray, Show`r`n    } else if (w == 2) {`r`n        Menu, Tray, Icon`r`n        prev := A_DetectHiddenWindows`r`n        DetectHiddenWindows, On`r`n        try PostMessage, 0x404, 0, 0x0203,, ahk_id %A_ScriptHwnd%`r`n        DetectHiddenWindows, %prev%`r`n        SetTimer, __AHKMgr_HideIcon, -50`r`n    }`r`n}`r`n__AHKMgr_HideIcon:`r`nMenu, Tray, NoIcon`r`nreturn`r`n"
+        }
+        hookCode := hookCode "; === AHKManager Hook End ===`r`n"
+        
+        if RegExMatch(c, "i)(#Requires\s+AutoHotkey[^\r\n]+)", &match) {
+            c := StrReplace(c, match[1], "")
+            c := match[1] hookCode c
+        } else {
+            c := hookCode c
+        }
+        
+        IniWrite("1", ConfigFile, "Hooks", s.Name)
+    } else {
+        c := RegExReplace(c, "s)\r?\n?; === AHKManager Hook Start ===.*?; === AHKManager Hook End ===\r?\n?", "")
+        IniDelete(ConfigFile, "Hooks", s.Name)
+    }
+    
+    try {
+        FileOpen(s.Path, "w", "UTF-8").Write(c)
+        s.Hooked := enable
+    } catch as err {
+        MsgBox("Hook 状态修改失败: " err.Message)
+    }
+}
+
+; ==========================================
+; exe 和 ahk 混合降权查询
+; ==========================================
+GetPIDByCommandLine(scriptPath, ext := "ahk") {
+    try {
+        wmi := ComObjGet("winmgmts:")
+        query := "SELECT ProcessId, CommandLine FROM Win32_Process WHERE Name LIKE 'AutoHotkey%'"
+        if (ext == "exe") {
+            query := "SELECT ProcessId, ExecutablePath FROM Win32_Process"
+        }
+        
+        for proc in wmi.ExecQuery(query) {
+            if (ext == "exe") {
+                if (proc.ExecutablePath && proc.ExecutablePath == scriptPath) {
+                    return proc.ProcessId
+                }
+            } else {
+                if (proc.CommandLine && InStr(proc.CommandLine, scriptPath)) {
+                    return proc.ProcessId
+                }
+            }
+        }
+    }
+    return 0
+}
+
+; ==========================================
+; 启动尝试接管已有AHK进程
+; ==========================================
+AdoptOrphanedScripts() {
+    Global ManagedScripts, ProcessGuard, ScriptDir
+    
+    myPID := DllCall("GetCurrentProcessId")
+    ghostOrphans := []
+    
+    try {
+        wmi := ComObjGet("winmgmts:")
+        query := wmi.ExecQuery("SELECT ProcessId, CommandLine, ExecutablePath FROM Win32_Process")
+        
+        for proc in query {
+            if (proc.ProcessId == myPID) {
+                continue
+            }
+            
+            cmd := proc.CommandLine
+            exePath := proc.ExecutablePath
+            
+            if (!cmd && !exePath) {
+                continue
+            }
+            
+            matched := false
+            for idx, s in ManagedScripts {
+                if (s.Ext == "ahk") {
+                    if (cmd && InStr(cmd, "AutoHotkey") && InStr(cmd, s.Path)) {
+                        s.PID := proc.ProcessId
+                        if (s.Type == "Daemon") {
+                            ProcessGuard[s.PID] := {Obj: s, Crashes: 0, LastCrash: A_TickCount}
+                        }
+                        matched := true
+                        break
+                    }
+                } else if (s.Ext == "exe") {
+                    if (exePath && exePath == s.Path) {
+                        s.PID := proc.ProcessId
+                        if (s.Type == "Daemon") {
+                            ProcessGuard[s.PID] := {Obj: s, Crashes: 0, LastCrash: A_TickCount}
+                        }
+                        matched := true
+                        break
+                    }
+                }
+            }
+            
+            if (!matched) {
+                isAhkOrphan := (cmd && InStr(cmd, "AutoHotkey") && InStr(cmd, ScriptDir))
+                isExeOrphan := (exePath && InStr(exePath, ScriptDir))
+                
+                if (isAhkOrphan || isExeOrphan) {
+                    ghostOrphans.Push({PID: proc.ProcessId, Cmd: cmd, Exe: exePath})
+                }
+            }
+        }
+    }
+    
+    if (ghostOrphans.Length > 0) {
+        msg := "发现异常遗留进程 (原文件在硬盘中已丢失或重命名)：`n`n"
+        for idx, orphan in ghostOrphans {
+            fileName := "未知进程"
+            if (orphan.Exe) {
+                SplitPath(orphan.Exe, &exeName)
+                fileName := exeName
+            } else if (orphan.Cmd) {
+                if RegExMatch(orphan.Cmd, "([^\\\/\*\?\|\<\>]+\.ahk)", &match) {
+                    fileName := match[1]
+                }
+            }
+            msg .= "PID: " orphan.PID " [" fileName "]`n"
+        }
+        msg .= "`n是否清理它们？`n(倒计时 30 秒，默认选“否”并尝试将其注册到面板)"
+        
+        result := MsgBox(msg, "发现孤立进程", "YesNo Icon! Default2 T30")
+        
+        if (result == "Yes") {
+            for idx, orphan in ghostOrphans {
+                prev := A_DetectHiddenWindows
+                DetectHiddenWindows(true)
+                try {
+                    WinClose("ahk_pid " orphan.PID)
+                    WinWaitClose("ahk_pid " orphan.PID, , 3)
+                }
+                if ProcessExist(orphan.PID) {
+                    ProcessClose(orphan.PID)
+                }
+                DetectHiddenWindows(prev)
+            }
+        } else {
+            for idx, orphan in ghostOrphans {
+                dummyName := "孤立进程_" orphan.PID
+                if (orphan.Exe) {
+                    SplitPath(orphan.Exe, &exeName)
+                    dummyName := exeName " (已删除)"
+                } else if (orphan.Cmd) {
+                    if RegExMatch(orphan.Cmd, "([^\\\/\*\?\|\<\>]+\.ahk)", &match) {
+                        dummyName := match[1] " (已删除)"
+                    }
+                }
+                
+                dummyObj := {}
+                dummyObj.Name := dummyName
+                dummyObj.DisplayName := dummyName
+                dummyObj.Path := ""
+                dummyObj.Ext := ""
+                dummyObj.Type := "Normal"
+                dummyObj.PID := orphan.PID
+                dummyObj.Hotkey := ""
+                dummyObj.Hooked := false
+                dummyObj.IsAdmin := false
+
+                ManagedScripts.Push(dummyObj)
+            }
+        }
+    }
+    UpdateTrayMenu()
+}
+
+; ==========================================
+; 模块三：运行、守护、菜单穿透
+; ==========================================
+RunScript(s) {
+    if (s.PID && ProcessExist(s.PID)) {
+        return
+    }
+    
+    if (s.Ext == "ahk" && SystemAhkPath == "") {
+        MsgBox("无法定位系统 AutoHotkey64.exe 的安装路径，强行启动可能失败！", "环境异常", "IconX")
+        return
+    }
+    
+    try {
+        if (s.IsAdmin) {
+            if (s.Ext == "exe") {
+                Run("`"" s.Path "`"", , , &pid)
+            } else {
+                Run("`"" SystemAhkPath "`" `"" s.Path "`"", , , &pid)
+            }
+            s.PID := pid
+        } else {
+            success := false
+            runTarget := (s.Ext == "exe") ? s.Path : SystemAhkPath
+            runArgs := (s.Ext == "exe") ? "" : '"' s.Path '"'
+            
+            try {
+                shell := ComObject("Shell.Application")
+                desktop := shell.Windows.FindWindowSW(0, "", 8, ComValue(3, 1), 1)
+                desktop.Document.Application.ShellExecute(runTarget, runArgs, "", "open", 1)
+                success := true
+            } catch {
+                try {
+                    ComObject("Shell.Application").Windows.Item(ComValue(19, 8)).Document.Application.ShellExecute(runTarget, runArgs, "", "open", 1)
+                    success := true
+                }
+            }
+            
+            if (!success) {
+                if (s.Ext == "exe") {
+                    Run("`"" s.Path "`"", , , &pid)
+                } else {
+                    Run("`"" SystemAhkPath "`" `"" s.Path "`"", , , &pid)
+                }
+                s.PID := pid
+            } else {
+                Sleep(500)
+                s.PID := GetPIDByCommandLine(s.Path, s.Ext)
+            }
+        }
+        
+        if (s.Type == "Daemon" && s.PID) {
+            ProcessGuard[s.PID] := {Obj: s, Crashes: 0, LastCrash: A_TickCount}
+        }
+        UpdateTrayMenu()
+    }
+}
+
+StopScript(s) {
+    if (s.PID && ProcessExist(s.PID)) {
+        prev := A_DetectHiddenWindows
+        DetectHiddenWindows(true)
+        try {
+            if (s.Ext == "exe") {
+                WinClose("ahk_pid " s.PID)
+                WinWaitClose("ahk_pid " s.PID, , 1)
+            } else {
+                WinClose("ahk_pid " s.PID " ahk_class AutoHotkey")
+                WinWaitClose("ahk_pid " s.PID " ahk_class AutoHotkey", , 1)
+            }
+        }
+        if ProcessExist(s.PID) {
+            ProcessClose(s.PID)
+        }
+        DetectHiddenWindows(prev)
+        
+        if ProcessGuard.Has(s.PID) {
+            ProcessGuard.Delete(s.PID)
+        }
+        s.PID := 0
+        UpdateTrayMenu()
+    }
+}
+
+CloseAllScripts(*) {
+    for idx, s in ManagedScripts {
+        StopScript(s)
+    }
+    RefreshList()
+}
+
+ShowSubMenu(pid) {
+    if !ProcessExist(pid) {
+        return
+    }
+    prev_Detect := A_DetectHiddenWindows
+    DetectHiddenWindows(true)
+    try {
+        PostMessage(0x5555, 1, 0, , "ahk_pid " pid " ahk_class AutoHotkey")
+    }
+    DetectHiddenWindows(prev_Detect)
+}
+
+TriggerDblClick(pid) {
+    if !ProcessExist(pid) {
+        return
+    }
+    prev_Detect := A_DetectHiddenWindows
+    DetectHiddenWindows(true)
+    try {
+        PostMessage(0x5555, 2, 0, , "ahk_pid " pid " ahk_class AutoHotkey")
+    }
+    DetectHiddenWindows(prev_Detect)
+}
+
+; ==========================================
+; 安全回调包装
+; ==========================================
+RunAndRefresh(s, *) {
+    RunScript(s)
+    RefreshList()
+}
+
+StopAndRefresh(s, *) {
+    StopScript(s)
+    RefreshList()
+}
+
+RestartAndRefresh(s, *) {
+    StopScript(s)
+    Sleep(200)
+    RunScript(s)
+    RefreshList()
+}
+
+ShowSubMenuWrapper(pid, *) {
+    ShowSubMenu(pid)
+}
+
+TriggerDblClickWrapper(pid, *) {
+    TriggerDblClick(pid)
+}
+
+ShowHookWarning(s, *) {
+    T := L[CurrentLang]
+    MsgBox(T["HookMsg"], s.Name, "Iconi T2")
+}
+
+ToggleHookWrapper(s, *) {
+    ApplyHook(s, !s.Hooked)
+    if (s.PID && ProcessExist(s.PID)) {
+        StopScript(s)
+        Sleep(200)
+        RunScript(s)
+    }
+    RefreshList()
+}
+
+ToggleAdminWrapper(s, *) {
+    s.IsAdmin := !s.IsAdmin
+    if (s.IsAdmin) {
+        IniWrite("1", ConfigFile, "Admin", s.Name)
+    } else {
+        IniDelete(ConfigFile, "Admin", s.Name)
+    }
+    if (s.PID && ProcessExist(s.PID)) {
+        StopScript(s)
+        Sleep(200)
+        RunScript(s)
+    }
+    RefreshList()
+}
+
+ChangeToDaemon(s, *) {
+    ChangeScriptType(s, "Daemon")
+}
+
+ChangeToNormal(s, *) {
+    ChangeScriptType(s, "Normal")
+}
+
+ChangeToOnce(s, *) {
+    ChangeScriptType(s, "Once")
+}
+
+OpenDialogWrapper(s, *) {
+    OpenHotkeyDialog(s)
+}
+
+EditScriptWrapper(s, *) {
+    Run("notepad.exe `"" s.Path "`"")
+}
+
+DummyAction(*) {
+    return
+}
+
+; ==========================================
+; 模块四：托盘菜单
+; ==========================================
+UpdateTrayMenu() {
+    T := L[CurrentLang]
+    A_TrayMenu.Delete()
+    
+    scriptsMenu := Menu()
+    dblMenu := Menu()
+    runMenu := Menu()
+    restartMenu := Menu()
+    closeMenu := Menu()
+    
+    runCount := 0
+    for idx, s in ManagedScripts {
+        active := 0
+        if (s.PID && ProcessExist(s.PID)) {
+            active := 1
+        }
+        
+        runMenu.Add(s.DisplayName, RunAndRefresh.Bind(s))
+        
+        if (active) {
+            runCount := runCount + 1
+            if (s.Hooked) {
+                scriptsMenu.Add(s.DisplayName, ShowSubMenuWrapper.Bind(s.PID))
+                dblMenu.Add(s.DisplayName, TriggerDblClickWrapper.Bind(s.PID))
+            } else {
+                scriptsMenu.Add(s.DisplayName, ShowHookWarning.Bind(s))
+                dblMenu.Add(s.DisplayName, ShowHookWarning.Bind(s))
+            }
+            restartMenu.Add(s.DisplayName, RestartAndRefresh.Bind(s))
+            closeMenu.Add(s.DisplayName, StopAndRefresh.Bind(s))
+        }
+    }
+    
+    if (runCount == 0) {
+        scriptsMenu.Add("(" T["Stop"] ")", DummyAction)
+        scriptsMenu.Disable("(" T["Stop"] ")")
+        dblMenu.Add("(" T["Stop"] ")", DummyAction)
+        dblMenu.Disable("(" T["Stop"] ")")
+    }
+
+    A_TrayMenu.Add(T["Scripts"], scriptsMenu)
+    A_TrayMenu.Add(T["DblMenu"], dblMenu)
+    A_TrayMenu.Add(T["Run"], runMenu)
+    A_TrayMenu.Add(T["Restart"], restartMenu)
+    A_TrayMenu.Add(T["Close"], closeMenu)
+    A_TrayMenu.Add(T["CloseAll"], CloseAllScripts)
+    A_TrayMenu.Add()
+    
+    A_TrayMenu.Add(T["OpenDir"], (*) => Run("explorer.exe `"" ScriptDir "`""))
+    
+    A_TrayMenu.Add(T["Manager"], ShowGUI)
+    A_TrayMenu.Add(T["Reload"], (*) => Reload())
+    A_TrayMenu.Add(T["LangSwitch"], SwitchLanguage)
+    
+    A_TrayMenu.Add(T["ExitRetain"], ExitRetain)
+    A_TrayMenu.Add(T["ExitAll"], ExitAll)
+    
+    A_TrayMenu.Default := T["Manager"]
+}
+
+SwitchLanguage(*) {
+    Global CurrentLang
+    if (CurrentLang == "zh") {
+        CurrentLang := "en"
+    } else {
+        CurrentLang := "zh"
+    }
+    IniWrite(CurrentLang, ConfigFile, "Settings", "Lang")
+    Reload()
+}
+
+ExitRetain(*) {
+    Global bRetainScriptsOnExit
+    bRetainScriptsOnExit := true
+    ExitApp()
+}
+
+ExitAll(*) {
+    Global bRetainScriptsOnExit
+    bRetainScriptsOnExit := false
+    ExitApp()
+}
+
+ExitCleanup(ExitReason, ExitCode) {
+    Global bRetainScriptsOnExit
+    if (ExitReason == "Reload") {
+        return
+    }
+    if (!bRetainScriptsOnExit) {
+        CloseAllScripts()
+    }
+}
+OnExit(ExitCleanup)
+
+; ==========================================
+; 模块五：GUI 面板 
+; ==========================================
+ShowGUI(*) {
+    Global MainGui, LV, IL_Status, SystemAhkPath
+    if (MainGui) {
+        MainGui.Destroy()
+    }
+    
+    T := L[CurrentLang]
+    bgc := IsDarkMode() ? "202020" : "FFFFFF"
+    tc  := IsDarkMode() ? "FFFFFF" : "000000"
+    
+    MainGui := Gui("+Resize", T["Manager"])
+    MainGui.BackColor := bgc
+    MainGui.SetFont("c" tc " s10", "Segoe UI") 
+    
+    if (!IL_Status && SystemAhkPath != "") {
+        IL_Status := IL_Create(2)
+        IL_Add(IL_Status, SystemAhkPath, 1)
+        IL_Add(IL_Status, SystemAhkPath, 2)
+    }
+    
+    LV := MainGui.Add("ListView", "r15 w700 Background" bgc " c" tc, [T["Status"], T["Name"], T["Type"], T["HK"], T["PID"]])
+    if (IL_Status) {
+        LV.SetImageList(IL_Status, 1)
+    }
+    
+    LV.ModifyCol(1, 70)   
+    LV.ModifyCol(2, 330)  
+    LV.ModifyCol(3, 80)   
+    LV.ModifyCol(4, 140)  
+    LV.ModifyCol(5, 60)   
+    
+    LV.OnEvent("ContextMenu", ShowContextMenu)
+    RefreshList()
+    MainGui.Show("AutoSize Center")
+}
+
+RefreshList() {
+    ScanScripts()
+    if (!LV) {
+        return
+    }
+    
+    T := L[CurrentLang]
+    LV.Delete()
+    
+    for idx, s in ManagedScripts {
+        active := 0
+        if (s.PID && ProcessExist(s.PID)) {
+            active := 1
+        }
+        
+        iconIdx := active ? 1 : 2
+        statusStr := active ? T["Run"] : T["Stop"]
+        
+        displayName := s.DisplayName
+        if (s.IsAdmin) {
+            displayName := displayName " 🛡️"
+        }
+        
+        hkStr := "-"
+        if (s.Hotkey != "") {
+            hkStr := s.Hotkey
+        }
+        
+        pidStr := "-"
+        if (s.PID) {
+            pidStr := s.PID
+        }
+        
+        LV.Add("Icon" iconIdx, statusStr, displayName, T[s.Type], hkStr, pidStr)
+    }
+}
+
+ShowContextMenu(LV, Item, IsRightClick, X, Y) {
+    if (Item == 0) {
+        return
+    }
+    
+    T := L[CurrentLang]
+    sName := RegExReplace(LV.GetText(Item, 2), " 🛡️$", "")
+    target := ""
+    
+    for idx, s in ManagedScripts {
+        if (s.DisplayName == sName) { 
+            target := s
+            break 
+        }
+    }
+    
+    m := Menu()
+    active := 0
+    if (target.PID && ProcessExist(target.PID)) {
+        active := 1
+    }
+    
+    if (active) {
+        m.Add(T["Stop"], StopAndRefresh.Bind(target))
+        m.Add(T["Restart"], RestartAndRefresh.Bind(target))
+        if (target.Hooked) {
+            m.Add(T["SubMenu"], ShowSubMenuWrapper.Bind(target.PID))
+            m.Add(T["DblClick"], TriggerDblClickWrapper.Bind(target.PID))
+        }
+    } else {
+        m.Add(T["Run"], RunAndRefresh.Bind(target))
+    }
+    
+    m.Add()
+    m.Add(T["MenuHook"], ToggleHookWrapper.Bind(target))
+    
+    if (target.Ext == "exe") {
+        m.Disable(T["MenuHook"])
+    } else if (target.Hooked) {
+        m.Check(T["MenuHook"])
+    }
+    
+    m.Add(T["RunAsAdmin"], ToggleAdminWrapper.Bind(target))
+    
+    if (target.IsAdmin) {
+        m.Check(T["RunAsAdmin"])
+    }
+    
+    m.Add()
+    typeM := Menu()
+    typeM.Add(T["Daemon"], ChangeToDaemon.Bind(target))
+    typeM.Add(T["Normal"], ChangeToNormal.Bind(target))
+    typeM.Add(T["Once"], ChangeToOnce.Bind(target))
+    m.Add(T["ChangeType"], typeM)
+    
+    m.Add(T["SetHK"], OpenDialogWrapper.Bind(target))
+    
+    if (target.Ext == "ahk") {
+        m.Add(T["Edit"], EditScriptWrapper.Bind(target))
+    }
+    
+    if (target.Path != "") {
+        m.Add(T["Locate"], (*) => Run("explorer.exe /select,`"" target.Path "`""))
+    }
+    
+    m.Show(X, Y)
+}
+
+ChangeScriptType(s, newType) {
+    if (s.Type == newType) {
+        return
+    }
+    StopScript(s)
+    SplitPath(s.Path, &name, &dir, &ext, &nameNoExt)
+    rawName := RegExReplace(nameNoExt, "^[!+]+")
+    
+    newFileName := ""
+    if (newType == "Daemon") {
+        newFileName := rawName "." ext
+    } else if (newType == "Once") {
+        newFileName := "!" rawName "." ext
+    } else {
+        newFileName := "+" rawName "." ext
+    }
+    
+    newPath := dir "\" newFileName
+    
+    try {
+        FileMove(s.Path, newPath, 1)
+        if (newType == "Daemon") {
+            IniWrite("1", ConfigFile, "Daemons", newFileName)
+        } else {
+            IniDelete(ConfigFile, "Daemons", name)
+        }
+        
+        hk := IniRead(ConfigFile, "Hotkeys", name, "")
+        if (hk != "") {
+            IniDelete(ConfigFile, "Hotkeys", name)
+            IniWrite(hk, ConfigFile, "Hotkeys", newFileName)
+        }
+        
+        hookState := IniRead(ConfigFile, "Hooks", name, "")
+        if (hookState != "") {
+            IniDelete(ConfigFile, "Hooks", name)
+            IniWrite("1", ConfigFile, "Hooks", newFileName)
+        }
+        
+        adminState := IniRead(ConfigFile, "Admin", name, "")
+        if (adminState != "") {
+            IniDelete(ConfigFile, "Admin", name)
+            IniWrite("1", ConfigFile, "Admin", newFileName)
+        }
+        
+        RefreshList()
+    } catch as err {
+        MsgBox("文件操作失败: " err.Message)
+    }
+}
+
+ExecuteHotkey(s, *) {
+    if (s.Type == "Normal") {
+        active := 0
+        if (s.PID && ProcessExist(s.PID)) {
+            active := 1
+        }
+        
+        if (active) {
+            StopScript(s)
+        } else {
+            RunScript(s)
+        }
+    } else {
+        RunScript(s)
+    }
+    RefreshList()
+}
+
+RegisterScriptHotkey(s, hk) {
+    try {
+        Hotkey(hk, ExecuteHotkey.Bind(s), "On")
+    }
+}
+
+OpenHotkeyDialog(s) {
+    T := L[CurrentLang]
+    g := Gui("+ToolWindow +Owner" MainGui.Hwnd, T["SetHK"])
+    g.Add("Text",, s.Name)
+    hkc := g.Add("Hotkey", "w200", s.Hotkey)
+    g.Add("Button", "w90", "OK").OnEvent("Click", (*) => (SaveHK(g, hkc.Value, s)))
+    g.Show()
+}
+
+SaveHK(g, v, s) {
+    if (s.Hotkey != "") {
+        try {
+            Hotkey(s.Hotkey, "Off")
+        }
+    }
+    if (v == "") {
+        IniDelete(ConfigFile, "Hotkeys", s.Name)
+    } else {
+        IniWrite(v, ConfigFile, "Hotkeys", s.Name)
+    }
+    g.Destroy()
+    RefreshList()
+}
+
+; ==========================================
+; 启动引导与热接管
+; ==========================================
+ScanScripts()
+AdoptOrphanedScripts()
+
+for idx, s in ManagedScripts {
+    if (s.Type == "Daemon" && s.PID == 0) {
+        RunScript(s)
+    }
+}
+
+GuardianCheck() {
+    Global ProcessGuard
+    for pid, data in ProcessGuard.Clone() {
+        if !ProcessExist(pid) {
+            if (A_TickCount - data.LastCrash < 60000) {
+                data.Crashes := data.Crashes + 1
+            } else {
+                data.Crashes := 1
+            }
+            
+            data.LastCrash := A_TickCount
+            ProcessGuard.Delete(pid)
+            
+            if (data.Crashes < 3) {
+                RunScript(data.Obj)
+                np := data.Obj.PID
+                if (np) {
+                    data.LastCrash := A_TickCount
+                    ProcessGuard[np] := data
+                }
+            }
+        }
+    }
+}
+SetTimer(GuardianCheck, 3000)

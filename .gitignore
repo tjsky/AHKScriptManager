@@ -1,0 +1,9 @@
+# 运行时生成的数据
+/scripts/
+/backup/
+/config.ini
+
+# 构建产物
+/dist/
+*.exe
+AHKScriptManager-*.zip
