@@ -23,7 +23,7 @@ if !A_IsAdmin {
 ; ==========================================
 ;@Ahk2Exe-SetName AHK 脚本管理器
 ;@Ahk2Exe-SetDescription AHK脚本统一运行管理工具
-;@Ahk2Exe-SetVersion 1.0.0.0
+;@Ahk2Exe-SetVersion 1.1.0.0
 ;@Ahk2Exe-SetOrigFilename ScriptManager
 ;@Ahk2Exe-SetCompanyName 秋风于渭水
 ;@Ahk2Exe-SetCopyright Copyright © 2026 去年夏天（tjsky）
@@ -68,8 +68,52 @@ Global IL_Status := 0
 Global bRetainScriptsOnExit := false 
 
 Global L := Map()
-L["zh"] := Map("Status", "状态", "Name", "名称", "Type", "类型", "HK", "快捷键", "PID", "PID", "Run", "运行", "Stop", "关闭", "Restart", "重启", "Daemon", "自启", "Once", "一次性", "Normal", "常规", "SetHK", "设置快捷键", "Edit", "编辑", "ChangeType", "修改类型", "SubMenu", "触发原生菜单", "DblClick", "触发原生双击", "Reload", "重载", "ExitRetain", "退出管理器 (保留脚本运行)", "ExitAll", "完全退出 (结束所有子脚本)", "CloseAll", "关闭所有", "Close", "关闭", "Scripts", "原脚本菜单", "DblMenu", "原脚本双击", "Manager", "AHK脚本管理器", "LangSwitch", "Switch to English", "MenuHook", "启用菜单穿透", "HookMsg", "该脚本未开启菜单穿透，请通过系统原生托盘图标操作，或在管理器中右键开启菜单穿透。", "RunAsAdmin", "以管理员权限运行", "OpenDir", "脚本目录", "Locate", "定位脚本")
-L["en"] := Map("Status", "Status", "Name", "Name", "Type", "Type", "HK", "Hotkey", "PID", "PID", "Run", "Run", "Stop", "Close", "Restart", "Restart", "Daemon", "Daemon", "Once", "One-shot", "Normal", "Normal", "SetHK", "Set Hotkey", "Edit", "Edit", "ChangeType", "Change Type", "SubMenu", "Original Menu", "DblClick", "Native Double Click", "Reload", "Reload", "ExitRetain", "Exit Manager (Retain Scripts)", "ExitAll", "Exit All (Close Scripts)", "CloseAll", "Close All", "Close", "Close", "Scripts", "Original Menus", "DblMenu", "Double Click Menu", "Manager", "AHK Process Manager", "LangSwitch", "切换为中文", "MenuHook", "Enable Menu Hook", "HookMsg", "Menu Hook disabled for this script. Use its native tray icon or enable the hook in the manager.", "RunAsAdmin", "Run as Administrator", "OpenDir", "Scripts Folder", "Locate", "Locate Script")
+L["zh"] := Map("Status", "状态", "Name", "名称", "Type", "类型", "HK", "快捷键", "PID", "PID", "Run", "运行", "Stop", "关闭", "Restart", "重启", "Daemon", "自启", "Once", "一次性", "Normal", "常规", "SetHK", "设置快捷键", "Edit", "编辑", "ChangeType", "修改类型", "SubMenu", "触发原生菜单", "DblClick", "触发原生双击", "Reload", "重载", "ExitRetain", "退出管理器 (保留脚本运行)", "ExitAll", "完全退出 (结束所有子脚本)", "CloseAll", "关闭所有", "Close", "关闭", "Scripts", "原脚本菜单", "DblMenu", "原脚本双击", "Manager", "AHK脚本管理器", "LangSwitch", "Switch to English", "MenuHook", "启用菜单穿透", "HookMsg", "该脚本未开启菜单穿透，请通过系统原生托盘图标操作，或在管理器中右键开启菜单穿透。", "RunAsAdmin", "以管理员权限运行", "OpenDir", "脚本目录", "Locate", "定位脚本", "AddExternal", "添加外部脚本...", "RemoveExternal", "移出列表", "SelectScripts", "选择要添加的脚本", "AlreadyManaged", "所选脚本已在管理列表中，或位于 scripts 目录内（会自动扫描）。", "RemoveConfirm", "仅从管理列表移出，不会删除脚本文件。`n若已开启菜单穿透，会同时还原脚本源码。`n`n确定移出 {1} 吗？", "InsideScripts", "scripts 目录内的脚本会自动扫描，无需手动添加，已跳过。")
+L["en"] := Map("Status", "Status", "Name", "Name", "Type", "Type", "HK", "Hotkey", "PID", "PID", "Run", "Run", "Stop", "Close", "Restart", "Restart", "Daemon", "Daemon", "Once", "One-shot", "Normal", "Normal", "SetHK", "Set Hotkey", "Edit", "Edit", "ChangeType", "Change Type", "SubMenu", "Original Menu", "DblClick", "Native Double Click", "Reload", "Reload", "ExitRetain", "Exit Manager (Retain Scripts)", "ExitAll", "Exit All (Close Scripts)", "CloseAll", "Close All", "Close", "Close", "Scripts", "Original Menus", "DblMenu", "Double Click Menu", "Manager", "AHK Process Manager", "LangSwitch", "切换为中文", "MenuHook", "Enable Menu Hook", "HookMsg", "Menu Hook disabled for this script. Use its native tray icon or enable the hook in the manager.", "RunAsAdmin", "Run as Administrator", "OpenDir", "Scripts Folder", "Locate", "Locate Script", "AddExternal", "Add External Scripts...", "RemoveExternal", "Remove from List", "SelectScripts", "Select Scripts to Add", "AlreadyManaged", "Selected script(s) are already managed, or inside the scripts folder (scanned automatically).", "RemoveConfirm", "This only removes it from the manager list; the script file is NOT deleted.`nIf Menu Hook is enabled, the script source will also be restored.`n`nRemove {1} from the list?", "InsideScripts", "Scripts inside the scripts folder are scanned automatically and were skipped.")
+
+EnsureConfigEncoding() {
+    Global ConfigFile
+    defaultText := "[Types]`r`n[External]`r`n[Hotkeys]`r`n[Hooks]`r`n[Admin]`r`n[Settings]`r`nLang=zh`r`nSchema=2`r`n"
+    if !FileExist(ConfigFile) {
+        out := FileOpen(ConfigFile, "w", "UTF-16")
+        out.Write(defaultText)
+        out.Close()
+        return
+    }
+
+    try {
+        f := FileOpen(ConfigFile, "r")
+        len := f.Length
+        if (len == 0) {
+            f.Close()
+            out := FileOpen(ConfigFile, "w", "UTF-16")
+            out.Write(defaultText)
+            out.Close()
+            return
+        }
+        buf := Buffer(len + 2, 0)
+        ; 解决配置文件的字符编码问题
+        n := f.RawRead(buf, len)
+        f.Close()
+        if (n < 2) {
+            return
+        }
+
+        if (NumGet(buf, 1, "UChar") == 0) {
+            if ((len - n) >= 2) {
+                return
+            }
+            text := StrGet(buf.Ptr, n // 2, "UTF-16")
+        } else {
+            text := StrGet(buf.Ptr, n, "CP0")
+        }
+
+        out := FileOpen(ConfigFile, "w", "UTF-16")
+        out.Write(text)
+        out.Close()
+    } catch {
+    }
+}
 
 if !DirExist(ScriptDir) {
     DirCreate(ScriptDir)
@@ -79,9 +123,7 @@ if !DirExist(BackupDir) {
     DirCreate(BackupDir)
 }
 
-if !FileExist(ConfigFile) {
-    FileAppend("[Daemons]`r`n[Hotkeys]`r`n[Hooks]`r`n[Admin]`r`n[Settings]`r`nLang=zh`r`n", ConfigFile, "UTF-8")
-}
+EnsureConfigEncoding()
 
 CurrentLang := IniRead(ConfigFile, "Settings", "Lang", "zh")
 
@@ -96,130 +138,163 @@ IsDarkMode() {
 ; ==========================================
 ; 模块二：核心逻辑
 ; ==========================================
+ReadIniSection(section) {
+    result := Map()
+    data := IniRead(ConfigFile, section, , "")
+    for line in StrSplit(data, "`n", "`r") {
+        if (line == "") {
+            continue
+        }
+        pos := InStr(line, "=")
+        if (pos) {
+            k := SubStr(line, 1, pos - 1)
+            v := SubStr(line, pos + 1)
+        } else {
+            k := line
+            v := ""
+        }
+        if (k != "") {
+            result[k] := v
+        }
+    }
+    return result
+}
+
 ScanScripts() {
     Global ManagedScripts
     oldScripts := ManagedScripts
     ManagedScripts := []
-    
-    daemonData := IniRead(ConfigFile, "Daemons", , "")
-    hotkeyData := IniRead(ConfigFile, "Hotkeys", , "")
-    hookData := IniRead(ConfigFile, "Hooks", , "")
-    adminData := IniRead(ConfigFile, "Admin", , "")
-    
-    KnownDaemons := Map()
-    KnownHotkeys := Map()
-    KnownHooks := Map()
-    KnownAdmins := Map()
-    
-    for k, v in StrSplit(daemonData, "`n", "`r") {
-        parts := StrSplit(v, "=")
-        if (parts.Length >= 1 && parts[1] != "") {
-            KnownDaemons[parts[1]] := true
-        }
-    }
-    
-    for k, v in StrSplit(hotkeyData, "`n", "`r") {
-        parts := StrSplit(v, "=")
-        if (parts.Length == 2 && parts[1] != "") {
-            KnownHotkeys[parts[1]] := parts[2]
-        }
-    }
-    
-    for k, v in StrSplit(hookData, "`n", "`r") {
-        parts := StrSplit(v, "=")
-        if (parts.Length >= 1 && parts[1] != "") {
-            KnownHooks[parts[1]] := true
-        }
-    }
-    
-    for k, v in StrSplit(adminData, "`n", "`r") {
-        parts := StrSplit(v, "=")
-        if (parts.Length >= 1 && parts[1] != "") {
-            KnownAdmins[parts[1]] := true
-        }
-    }
 
+    KnownTypes := ReadIniSection("Types")
+    KnownExternal := ReadIniSection("External")
+    LegacyDaemons := ReadIniSection("Daemons")
+    KnownHotkeys := ReadIniSection("Hotkeys")
+    KnownHooks := ReadIniSection("Hooks")
+    KnownAdmins := ReadIniSection("Admin")
+    legacySchema := IniRead(ConfigFile, "Settings", "Schema", "1") != "2"
+
+    entries := []
+
+    ; 1. scripts 目录内递归扫描（最多两层）
     Loop Files, ScriptDir "\*.*", "R" {
         ext := StrLower(A_LoopFileExt)
         if (ext != "ahk" && ext != "exe") {
             continue
         }
-        
+
         relPath := StrReplace(A_LoopFileFullPath, ScriptDir "\", "")
         StrReplace(relPath, "\", "", , &dirDepth)
-        
         if (dirDepth > 2) {
             continue
         }
-            
-        fileName := A_LoopFileName
-        fullPath := A_LoopFileFullPath
-        prefix := SubStr(fileName, 1, 1)
-        
+
+        entries.Push({Path: A_LoopFileFullPath, FileName: A_LoopFileName, Ext: ext, IsExternal: false, RelPath: relPath})
+    }
+
+    ; 2. [External] 中手动添加的外部脚本
+    for path, v in KnownExternal {
+        if (path == "" || !FileExist(path)) {
+            continue
+        }
+        SplitPath(path, &fileName, , &extRaw)
+        ext := StrLower(extRaw)
+        if (ext != "ahk" && ext != "exe") {
+            continue
+        }
+
+        duplicated := false
+        for idx, e in entries {
+            if (StrLower(e.Path) == StrLower(path)) {
+                duplicated := true
+                break
+            }
+        }
+        if (!duplicated) {
+            entries.Push({Path: path, FileName: fileName, Ext: ext, IsExternal: true, RelPath: ""})
+        }
+    }
+
+    for idx, e in entries {
+        fullPath := e.Path
+        fileName := e.FileName
+        ext := e.Ext
+        isExternal := e.IsExternal
+        key := isExternal ? fullPath : fileName
+
+        ; 启动类型，旧版前缀做参考
         type := ""
-        if (prefix == "!") {
-            type := "Once"
-        } else if (prefix == "+") {
+        if KnownTypes.Has(key) {
+            t := KnownTypes[key]
+            if (t == "Daemon" || t == "Normal" || t == "Once") {
+                type := t
+            }
+        }
+        if (type == "") {
             type := "Normal"
-        } else {
-            if KnownDaemons.Has(fileName) {
-                type := "Daemon"
-            } else {
-                newName := "+" fileName
-                newPath := A_LoopFileDir "\" newName
-                try {
-                    FileMove(fullPath, newPath)
+            if (legacySchema && !isExternal) {
+                prefix := SubStr(fileName, 1, 1)
+                if (prefix == "!") {
+                    type := "Once"
+                } else if (prefix != "+" && LegacyDaemons.Has(fileName)) {
+                    type := "Daemon"
                 }
-                fullPath := newPath
-                fileName := newName
-                type := "Normal"
             }
+            IniWrite(type, ConfigFile, "Types", key)
+            KnownTypes[key] := type
         }
-        
+
         SplitPath(fileName, , , , &nameNoExt)
-        rawName := RegExReplace(nameNoExt, "^[!+]+") 
-        SplitPath(relPath, , &outDir)
-        
+        rawName := RegExReplace(nameNoExt, "^[!+]+")
         displayName := rawName
-        if (outDir != "") {
-            if (outDir != rawName && outDir != nameNoExt) {
-                displayName := outDir "\" rawName
+        if (isExternal) {
+            SplitPath(fullPath, , &exDir)
+            SplitPath(exDir, , , , &dirName)
+            if (dirName != "") {
+                displayName := rawName " (" dirName ")"
+            }
+        } else {
+            SplitPath(e.RelPath, , &outDir)
+            if (outDir != "") {
+                if (outDir != rawName && outDir != nameNoExt) {
+                    displayName := outDir "\" rawName
+                }
             }
         }
-        
-        ; 不要注入 exe 文件
+
+        ; 不要注入 exe 文件！
         isHookedPhysically := false
         isHookedConfig := false
-        
+
         if (ext == "ahk") {
             scriptContent := FileRead(fullPath, "UTF-8")
             isHookedPhysically := InStr(scriptContent, "; === AHKManager Hook Start ===")
-            isHookedConfig := KnownHooks.Has(fileName)
-            
+            isHookedConfig := KnownHooks.Has(key)
+
             if (isHookedPhysically != isHookedConfig) {
                 if (isHookedPhysically) {
-                    IniWrite("1", ConfigFile, "Hooks", fileName)
+                    IniWrite("1", ConfigFile, "Hooks", key)
                 } else {
-                    IniDelete(ConfigFile, "Hooks", fileName)
+                    IniDelete(ConfigFile, "Hooks", key)
                 }
             }
         }
-        
+
         currPID := 0
-        for idx, s in oldScripts {
+        for oIdx, s in oldScripts {
             if (s.Path == fullPath && s.PID && ProcessExist(s.PID)) {
                 currPID := s.PID
                 break
             }
         }
-        
+
         boundHK := ""
-        if KnownHotkeys.Has(fileName) {
-            boundHK := KnownHotkeys[fileName]
+        if KnownHotkeys.Has(key) {
+            boundHK := KnownHotkeys[key]
         }
-        
+
         scriptObj := {}
         scriptObj.Name := fileName
+        scriptObj.Key := key
         scriptObj.DisplayName := displayName
         scriptObj.Path := fullPath
         scriptObj.Ext := ext
@@ -227,14 +302,20 @@ ScanScripts() {
         scriptObj.PID := currPID
         scriptObj.Hotkey := boundHK
         scriptObj.Hooked := isHookedPhysically
-        scriptObj.IsAdmin := KnownAdmins.Has(fileName)
-        
+        scriptObj.IsAdmin := KnownAdmins.Has(key)
+        scriptObj.IsExternal := isExternal
+
         ManagedScripts.Push(scriptObj)
-        
+
         if (boundHK != "") {
             RegisterScriptHotkey(scriptObj, boundHK)
         }
     }
+
+    if (legacySchema) {
+        IniWrite("2", ConfigFile, "Settings", "Schema")
+    }
+
     UpdateTrayMenu()
 }
 
@@ -284,10 +365,10 @@ ApplyHook(s, enable) {
             c := hookCode c
         }
         
-        IniWrite("1", ConfigFile, "Hooks", s.Name)
+        IniWrite("1", ConfigFile, "Hooks", s.Key)
     } else {
         c := RegExReplace(c, "s)\r?\n?; === AHKManager Hook Start ===.*?; === AHKManager Hook End ===\r?\n?", "")
-        IniDelete(ConfigFile, "Hooks", s.Name)
+        IniDelete(ConfigFile, "Hooks", s.Key)
     }
     
     try {
@@ -428,6 +509,7 @@ AdoptOrphanedScripts() {
                 
                 dummyObj := {}
                 dummyObj.Name := dummyName
+                dummyObj.Key := dummyName
                 dummyObj.DisplayName := dummyName
                 dummyObj.Path := ""
                 dummyObj.Ext := ""
@@ -436,6 +518,7 @@ AdoptOrphanedScripts() {
                 dummyObj.Hotkey := ""
                 dummyObj.Hooked := false
                 dummyObj.IsAdmin := false
+                dummyObj.IsExternal := false
 
                 ManagedScripts.Push(dummyObj)
             }
@@ -605,9 +688,9 @@ ToggleHookWrapper(s, *) {
 ToggleAdminWrapper(s, *) {
     s.IsAdmin := !s.IsAdmin
     if (s.IsAdmin) {
-        IniWrite("1", ConfigFile, "Admin", s.Name)
+        IniWrite("1", ConfigFile, "Admin", s.Key)
     } else {
-        IniDelete(ConfigFile, "Admin", s.Name)
+        IniDelete(ConfigFile, "Admin", s.Key)
     }
     if (s.PID && ProcessExist(s.PID)) {
         StopScript(s)
@@ -693,6 +776,7 @@ UpdateTrayMenu() {
     A_TrayMenu.Add()
     
     A_TrayMenu.Add(T["OpenDir"], (*) => Run("explorer.exe `"" ScriptDir "`""))
+    A_TrayMenu.Add(T["AddExternal"], AddExternalScript)
     
     A_TrayMenu.Add(T["Manager"], ShowGUI)
     A_TrayMenu.Add(T["Reload"], (*) => Reload())
@@ -772,6 +856,7 @@ ShowGUI(*) {
     LV.ModifyCol(4, 140)  
     LV.ModifyCol(5, 60)   
     
+    MainGui.Add("Button", "xm y+8 w140", T["AddExternal"]).OnEvent("Click", AddExternalScript)
     LV.OnEvent("ContextMenu", ShowContextMenu)
     RefreshList()
     MainGui.Show("AutoSize Center")
@@ -815,19 +900,18 @@ RefreshList() {
 }
 
 ShowContextMenu(LV, Item, IsRightClick, X, Y) {
+    T := L[CurrentLang]
     if (Item == 0) {
+        m := Menu()
+        m.Add(T["AddExternal"], AddExternalScript)
+        m.Add(T["OpenDir"], (*) => Run("explorer.exe `"" ScriptDir "`""))
+        m.Show(X, Y)
         return
     }
     
-    T := L[CurrentLang]
-    sName := RegExReplace(LV.GetText(Item, 2), " 🛡️$", "")
-    target := ""
-    
-    for idx, s in ManagedScripts {
-        if (s.DisplayName == sName) { 
-            target := s
-            break 
-        }
+    target := ManagedScripts.Has(Item) ? ManagedScripts[Item] : ""
+    if (!IsObject(target)) {
+        return
     }
     
     m := Menu()
@@ -879,6 +963,11 @@ ShowContextMenu(LV, Item, IsRightClick, X, Y) {
         m.Add(T["Locate"], (*) => Run("explorer.exe /select,`"" target.Path "`""))
     }
     
+    if (target.IsExternal) {
+        m.Add()
+        m.Add(T["RemoveExternal"], RemoveExternalWrapper.Bind(target))
+    }
+    
     m.Show(X, Y)
 }
 
@@ -887,50 +976,77 @@ ChangeScriptType(s, newType) {
         return
     }
     StopScript(s)
-    SplitPath(s.Path, &name, &dir, &ext, &nameNoExt)
-    rawName := RegExReplace(nameNoExt, "^[!+]+")
-    
-    newFileName := ""
-    if (newType == "Daemon") {
-        newFileName := rawName "." ext
-    } else if (newType == "Once") {
-        newFileName := "!" rawName "." ext
-    } else {
-        newFileName := "+" rawName "." ext
+    IniWrite(newType, ConfigFile, "Types", s.Key)
+    s.Type := newType
+    RefreshList()
+}
+
+IsInScriptsDir(path) {
+    dirPrefix := StrLower(RTrim(ScriptDir, "\")) "\"
+    return SubStr(StrLower(path), 1, StrLen(dirPrefix)) == dirPrefix
+}
+
+AddExternalScript(*) {
+    T := L[CurrentLang]
+    files := FileSelect("M", , T["SelectScripts"], "AutoHotkey 脚本 (*.ahk;*.exe)")
+    if (!IsObject(files) || files.Length == 0) {
+        return
     }
     
-    newPath := dir "\" newFileName
+    KnownExternal := ReadIniSection("External")
+    added := 0
+    skippedInside := 0
     
-    try {
-        FileMove(s.Path, newPath, 1)
-        if (newType == "Daemon") {
-            IniWrite("1", ConfigFile, "Daemons", newFileName)
-        } else {
-            IniDelete(ConfigFile, "Daemons", name)
+    for idx, f in files {
+        SplitPath(f, , , &extRaw)
+        ext := StrLower(extRaw)
+        if (ext != "ahk" && ext != "exe") {
+            continue
         }
-        
-        hk := IniRead(ConfigFile, "Hotkeys", name, "")
-        if (hk != "") {
-            IniDelete(ConfigFile, "Hotkeys", name)
-            IniWrite(hk, ConfigFile, "Hotkeys", newFileName)
+        if (IsInScriptsDir(f)) {
+            skippedInside++
+            continue
         }
-        
-        hookState := IniRead(ConfigFile, "Hooks", name, "")
-        if (hookState != "") {
-            IniDelete(ConfigFile, "Hooks", name)
-            IniWrite("1", ConfigFile, "Hooks", newFileName)
+        if (KnownExternal.Has(f)) {
+            continue
         }
-        
-        adminState := IniRead(ConfigFile, "Admin", name, "")
-        if (adminState != "") {
-            IniDelete(ConfigFile, "Admin", name)
-            IniWrite("1", ConfigFile, "Admin", newFileName)
-        }
-        
-        RefreshList()
-    } catch as err {
-        MsgBox("文件操作失败: " err.Message)
+        IniWrite("1", ConfigFile, "External", f)
+        KnownExternal[f] := "1"
+        added++
     }
+    
+    RefreshList()
+    if (skippedInside > 0) {
+        MsgBox(T["InsideScripts"], T["Manager"], "Iconi")
+    } else if (added == 0) {
+        MsgBox(T["AlreadyManaged"], T["Manager"], "Iconi")
+    }
+}
+
+RemoveExternalScript(s) {
+    T := L[CurrentLang]
+    if (MsgBox(Format(T["RemoveConfirm"], s.DisplayName), T["RemoveExternal"], "YesNo Icon? Default2") != "Yes") {
+        return
+    }
+    if (s.Hooked) {
+        ApplyHook(s, false)
+    }
+    StopScript(s)
+    if (s.Hotkey != "") {
+        try {
+            Hotkey(s.Hotkey, "Off")
+        }
+    }
+    IniDelete(ConfigFile, "External", s.Key)
+    IniDelete(ConfigFile, "Types", s.Key)
+    IniDelete(ConfigFile, "Hotkeys", s.Key)
+    IniDelete(ConfigFile, "Hooks", s.Key)
+    IniDelete(ConfigFile, "Admin", s.Key)
+    RefreshList()
+}
+
+RemoveExternalWrapper(s, *) {
+    RemoveExternalScript(s)
 }
 
 ExecuteHotkey(s, *) {
@@ -960,7 +1076,7 @@ RegisterScriptHotkey(s, hk) {
 OpenHotkeyDialog(s) {
     T := L[CurrentLang]
     g := Gui("+ToolWindow +Owner" MainGui.Hwnd, T["SetHK"])
-    g.Add("Text",, s.Name)
+    g.Add("Text",, s.DisplayName)
     hkc := g.Add("Hotkey", "w200", s.Hotkey)
     g.Add("Button", "w90", "OK").OnEvent("Click", (*) => (SaveHK(g, hkc.Value, s)))
     g.Show()
@@ -973,9 +1089,9 @@ SaveHK(g, v, s) {
         }
     }
     if (v == "") {
-        IniDelete(ConfigFile, "Hotkeys", s.Name)
+        IniDelete(ConfigFile, "Hotkeys", s.Key)
     } else {
-        IniWrite(v, ConfigFile, "Hotkeys", s.Name)
+        IniWrite(v, ConfigFile, "Hotkeys", s.Key)
     }
     g.Destroy()
     RefreshList()
