@@ -23,7 +23,7 @@ if !A_IsAdmin {
 ; ==========================================
 ;@Ahk2Exe-SetName AHK 脚本管理器
 ;@Ahk2Exe-SetDescription AHK脚本统一运行管理工具
-;@Ahk2Exe-SetVersion 1.1.0.0
+;@Ahk2Exe-SetVersion 1.2.0.0
 ;@Ahk2Exe-SetOrigFilename ScriptManager
 ;@Ahk2Exe-SetCompanyName 秋风于渭水
 ;@Ahk2Exe-SetCopyright Copyright © 2026 去年夏天（tjsky）
@@ -66,10 +66,13 @@ Global MainGui := ""
 Global LV := ""
 Global IL_Status := 0 
 Global bRetainScriptsOnExit := false 
+Global UpdateRepo := "tjsky/AHKScriptManager"
+Global AutoStartRegKey := "HKCU\Software\Microsoft\Windows\CurrentVersion\Run"
+Global AutoStartRegValue := "AHKScriptManager"
 
 Global L := Map()
-L["zh"] := Map("Status", "状态", "Name", "名称", "Type", "类型", "HK", "快捷键", "PID", "PID", "Run", "运行", "Stop", "关闭", "Restart", "重启", "Daemon", "自启", "Once", "一次性", "Normal", "常规", "SetHK", "设置快捷键", "Edit", "编辑", "ChangeType", "修改类型", "SubMenu", "触发原生菜单", "DblClick", "触发原生双击", "Reload", "重载", "ExitRetain", "退出管理器 (保留脚本运行)", "ExitAll", "完全退出 (结束所有子脚本)", "CloseAll", "关闭所有", "Close", "关闭", "Scripts", "原脚本菜单", "DblMenu", "原脚本双击", "Manager", "AHK脚本管理器", "LangSwitch", "Switch to English", "MenuHook", "启用菜单穿透", "HookMsg", "该脚本未开启菜单穿透，请通过系统原生托盘图标操作，或在管理器中右键开启菜单穿透。", "RunAsAdmin", "以管理员权限运行", "OpenDir", "脚本目录", "Locate", "定位脚本", "AddExternal", "添加外部脚本...", "RemoveExternal", "移出列表", "SelectScripts", "选择要添加的脚本", "AlreadyManaged", "所选脚本已在管理列表中，或位于 scripts 目录内（会自动扫描）。", "RemoveConfirm", "仅从管理列表移出，不会删除脚本文件。`n若已开启菜单穿透，会同时还原脚本源码。`n`n确定移出 {1} 吗？", "InsideScripts", "scripts 目录内的脚本会自动扫描，无需手动添加，已跳过。")
-L["en"] := Map("Status", "Status", "Name", "Name", "Type", "Type", "HK", "Hotkey", "PID", "PID", "Run", "Run", "Stop", "Close", "Restart", "Restart", "Daemon", "Daemon", "Once", "One-shot", "Normal", "Normal", "SetHK", "Set Hotkey", "Edit", "Edit", "ChangeType", "Change Type", "SubMenu", "Original Menu", "DblClick", "Native Double Click", "Reload", "Reload", "ExitRetain", "Exit Manager (Retain Scripts)", "ExitAll", "Exit All (Close Scripts)", "CloseAll", "Close All", "Close", "Close", "Scripts", "Original Menus", "DblMenu", "Double Click Menu", "Manager", "AHK Process Manager", "LangSwitch", "切换为中文", "MenuHook", "Enable Menu Hook", "HookMsg", "Menu Hook disabled for this script. Use its native tray icon or enable the hook in the manager.", "RunAsAdmin", "Run as Administrator", "OpenDir", "Scripts Folder", "Locate", "Locate Script", "AddExternal", "Add External Scripts...", "RemoveExternal", "Remove from List", "SelectScripts", "Select Scripts to Add", "AlreadyManaged", "Selected script(s) are already managed, or inside the scripts folder (scanned automatically).", "RemoveConfirm", "This only removes it from the manager list; the script file is NOT deleted.`nIf Menu Hook is enabled, the script source will also be restored.`n`nRemove {1} from the list?", "InsideScripts", "Scripts inside the scripts folder are scanned automatically and were skipped.")
+L["zh"] := Map("Status", "状态", "Name", "名称", "Type", "类型", "HK", "快捷键", "PID", "PID", "Run", "运行", "Stop", "关闭", "Restart", "重启", "Daemon", "自启", "Once", "一次性", "Normal", "常规", "SetHK", "设置快捷键", "Edit", "编辑", "ChangeType", "修改类型", "SubMenu", "触发原生菜单", "DblClick", "触发原生双击", "Reload", "重载", "ExitRetain", "退出管理器 (保留脚本运行)", "ExitAll", "完全退出 (结束所有子脚本)", "CloseAll", "关闭所有", "Close", "关闭", "Scripts", "原脚本菜单", "DblMenu", "原脚本双击", "Manager", "AHK脚本管理器", "LangSwitch", "Switch to English", "MenuHook", "启用菜单穿透", "HookMsg", "该脚本未开启菜单穿透，请通过系统原生托盘图标操作，或在管理器中右键开启菜单穿透。", "RunAsAdmin", "以管理员权限运行", "OpenDir", "脚本目录", "Locate", "定位脚本", "AddExternal", "添加外部脚本...", "RemoveExternal", "移出列表", "SelectScripts", "选择要添加的脚本", "AlreadyManaged", "所选脚本已在管理列表中，或位于 scripts 目录内（会自动扫描）。", "RemoveConfirm", "仅从管理列表移出，不会删除脚本文件。`n若已开启菜单穿透，会同时还原脚本源码。`n`n确定移出 {1} 吗？", "InsideScripts", "scripts 目录内的脚本会自动扫描，无需手动添加，已跳过。", "CheckUpdate", "检查更新", "UpdateTitle", "检查更新", "UpdateFound", "发现新版本 {1}（当前版本 {2}）。`n`n是否打开下载页面？", "UpdateLatest", "当前已是最新版本（{1}）。", "UpdateFail", "检查更新失败：`n{1}", "About", "关于", "AboutTitle", "关于 AHK 脚本管理器", "AboutProduct", "AHK 脚本管理器 (ScriptManager)", "AboutDesc", "统一管理 AutoHotkey 脚本的托盘工具", "Version", "版本", "Copyright", "版权", "Tutorial", "使用说明 (README)", "ReleasePage", "发布页面 (Releases)", "AutoStart", "开机自启", "AutoStartFailed", "设置开机自启失败：`n{1}")
+L["en"] := Map("Status", "Status", "Name", "Name", "Type", "Type", "HK", "Hotkey", "PID", "PID", "Run", "Run", "Stop", "Close", "Restart", "Restart", "Daemon", "Daemon", "Once", "One-shot", "Normal", "Normal", "SetHK", "Set Hotkey", "Edit", "Edit", "ChangeType", "Change Type", "SubMenu", "Original Menu", "DblClick", "Native Double Click", "Reload", "Reload", "ExitRetain", "Exit Manager (Retain Scripts)", "ExitAll", "Exit All (Close Scripts)", "CloseAll", "Close All", "Close", "Close", "Scripts", "Original Menus", "DblMenu", "Double Click Menu", "Manager", "AHK Process Manager", "LangSwitch", "切换为中文", "MenuHook", "Enable Menu Hook", "HookMsg", "Menu Hook disabled for this script. Use its native tray icon or enable the hook in the manager.", "RunAsAdmin", "Run as Administrator", "OpenDir", "Scripts Folder", "Locate", "Locate Script", "AddExternal", "Add External Scripts...", "RemoveExternal", "Remove from List", "SelectScripts", "Select Scripts to Add", "AlreadyManaged", "Selected script(s) are already managed, or inside the scripts folder (scanned automatically).", "RemoveConfirm", "This only removes it from the manager list; the script file is NOT deleted.`nIf Menu Hook is enabled, the script source will also be restored.`n`nRemove {1} from the list?", "InsideScripts", "Scripts inside the scripts folder are scanned automatically and were skipped.", "CheckUpdate", "Check for Updates", "UpdateTitle", "Check for Updates", "UpdateFound", "New version {1} is available (current: {2}).`n`nOpen the download page?", "UpdateLatest", "You are running the latest version ({1}).", "UpdateFail", "Failed to check for updates:`n{1}", "About", "About", "AboutTitle", "About AHK Script Manager", "AboutProduct", "AHK Script Manager (ScriptManager)", "AboutDesc", "A tray tool for managing AutoHotkey scripts in one place", "Version", "Version", "Copyright", "Copyright", "Tutorial", "Documentation (README)", "ReleasePage", "Releases", "AutoStart", "Run at Startup", "AutoStartFailed", "Failed to set auto-start:`n{1}")
 
 EnsureConfigEncoding() {
     Global ConfigFile
@@ -777,8 +780,14 @@ UpdateTrayMenu() {
     
     A_TrayMenu.Add(T["OpenDir"], (*) => Run("explorer.exe `"" ScriptDir "`""))
     A_TrayMenu.Add(T["AddExternal"], AddExternalScript)
+    A_TrayMenu.Add(T["AutoStart"], ToggleAutoStart)
+    if IsAutoStartEnabled() {
+        A_TrayMenu.Check(T["AutoStart"])
+    }
     
     A_TrayMenu.Add(T["Manager"], ShowGUI)
+    A_TrayMenu.Add(T["About"], ShowAbout)
+    A_TrayMenu.Add(T["CheckUpdate"], CheckForUpdates)
     A_TrayMenu.Add(T["Reload"], (*) => Reload())
     A_TrayMenu.Add(T["LangSwitch"], SwitchLanguage)
     
@@ -857,6 +866,7 @@ ShowGUI(*) {
     LV.ModifyCol(5, 60)   
     
     MainGui.Add("Button", "xm y+8 w140", T["AddExternal"]).OnEvent("Click", AddExternalScript)
+    MainGui.Add("Button", "x+10 yp w90", T["About"]).OnEvent("Click", ShowAbout)
     LV.OnEvent("ContextMenu", ShowContextMenu)
     RefreshList()
     MainGui.Show("AutoSize Center")
@@ -905,6 +915,8 @@ ShowContextMenu(LV, Item, IsRightClick, X, Y) {
         m := Menu()
         m.Add(T["AddExternal"], AddExternalScript)
         m.Add(T["OpenDir"], (*) => Run("explorer.exe `"" ScriptDir "`""))
+        m.Add()
+        m.Add(T["About"], ShowAbout)
         m.Show(X, Y)
         return
     }
@@ -1095,6 +1107,154 @@ SaveHK(g, v, s) {
     }
     g.Destroy()
     RefreshList()
+}
+
+; ==========================================
+; 模块六：版本、检查更新、关于与自启动
+; ==========================================
+GetAppVersion() {
+    if A_IsCompiled {
+        try {
+            ver := FileGetVersion(A_ScriptFullPath)
+            if (ver != "") {
+                return ver
+            }
+        }
+    }
+    try {
+        src := FileRead(A_ScriptFullPath, "UTF-8")
+        if RegExMatch(src, 'm)^;@Ahk2Exe-SetVersion\s+([0-9.]+)', &m) {
+            return m[1]
+        }
+    }
+    return "0.0.0.0"
+}
+
+CompareVersions(a, b) {
+    a := RegExReplace(Trim(a), '^[vV]')
+    b := RegExReplace(Trim(b), '^[vV]')
+    a := RegExReplace(a, '[^0-9.].*$')
+    b := RegExReplace(b, '[^0-9.].*$')
+    aParts := StrSplit(a, ".")
+    bParts := StrSplit(b, ".")
+    Loop 4 {
+        av := (A_Index <= aParts.Length && aParts[A_Index] != "") ? Integer(aParts[A_Index]) : 0
+        bv := (A_Index <= bParts.Length && bParts[A_Index] != "") ? Integer(bParts[A_Index]) : 0
+        if (av > bv) {
+            return 1
+        }
+        if (av < bv) {
+            return -1
+        }
+    }
+    return 0
+}
+
+CheckForUpdates(*) {
+    T := L[CurrentLang]
+    cur := GetAppVersion()
+    try {
+        req := ComObject("WinHttp.WinHttpRequest.5.1")
+        req.SetTimeouts(3000, 3000, 5000, 5000)
+        req.Open("GET", "https://api.github.com/repos/" UpdateRepo "/releases/latest", false)
+        req.SetRequestHeader("User-Agent", "AHKScriptManager/" cur)
+        req.SetRequestHeader("Accept", "application/vnd.github+json")
+        req.Send()
+        if (req.Status != 200) {
+            throw Error("HTTP " req.Status)
+        }
+        body := req.ResponseText
+    } catch as err {
+        MsgBox(Format(T["UpdateFail"], err.Message), T["UpdateTitle"], "IconX")
+        return
+    }
+
+    if (!RegExMatch(body, 'i)"tag_name"\s*:\s*"([^"]+)"', &tagMatch)) {
+        MsgBox(Format(T["UpdateFail"], "tag_name not found"), T["UpdateTitle"], "IconX")
+        return
+    }
+    latestTag := tagMatch[1]
+    url := "https://github.com/" UpdateRepo "/releases/latest"
+    if (RegExMatch(body, 'i)"html_url"\s*:\s*"([^"]+)"', &urlMatch)) {
+        url := urlMatch[1]
+    }
+
+    if (CompareVersions(latestTag, cur) > 0) {
+        if (MsgBox(Format(T["UpdateFound"], latestTag, cur), T["UpdateTitle"], "YesNo Iconi") == "Yes") {
+            Run(url)
+        }
+    } else {
+        MsgBox(Format(T["UpdateLatest"], cur), T["UpdateTitle"], "Iconi")
+    }
+}
+
+ShowAbout(*) {
+    T := L[CurrentLang]
+    dark := IsDarkMode()
+    bgc := dark ? "202020" : "FFFFFF"
+    tc  := dark ? "FFFFFF" : "000000"
+    linkColor := dark ? "6CB6FF" : "0969DA"
+    readmeUrl := "https://github.com/" UpdateRepo "#readme"
+    releasesUrl := "https://github.com/" UpdateRepo "/releases"
+
+    g := Gui("+ToolWindow -MaximizeBox -MinimizeBox", T["AboutTitle"])
+    g.BackColor := bgc
+    g.MarginX := 18
+    g.MarginY := 14
+
+    g.SetFont("c" tc " s11 Bold", "Segoe UI")
+    g.Add("Text", "xm ym w360", T["AboutProduct"])
+    g.SetFont("c" tc " s10 norm", "Segoe UI")
+    g.Add("Text", "xm y+10 w360", T["AboutDesc"])
+    g.Add("Text", "xm y+10 w360", T["Version"] ": v" GetAppVersion())
+    g.Add("Text", "xm y+6 w360", "Copyright © 2026 去年夏天（tjsky） · 秋风于渭水")
+
+    g.SetFont("c" linkColor " s10 Underline", "Segoe UI")
+    linkReadme := g.Add("Link", "xm y+12 w360", '<a href="' readmeUrl '">' T["Tutorial"] '</a>')
+    linkReadme.OnEvent("Click", (*) => Run(readmeUrl))
+    linkReleases := g.Add("Link", "xm y+6 w360", '<a href="' releasesUrl '">' T["ReleasePage"] '</a>')
+    linkReleases.OnEvent("Click", (*) => Run(releasesUrl))
+
+    g.SetFont("c" tc " s10 norm", "Segoe UI")
+    btnUpdate := g.Add("Button", "xm y+16 w110 h30", T["CheckUpdate"])
+    btnUpdate.OnEvent("Click", CheckForUpdates)
+    btnClose := g.Add("Button", "x+10 yp w90 h30", T["Close"])
+    btnClose.OnEvent("Click", (*) => g.Destroy())
+
+    g.Show("AutoSize Center")
+}
+
+GetAutoStartCommand() {
+    q := Chr(34)
+    if A_IsCompiled {
+        return q A_ScriptFullPath q
+    }
+    ; 未编译的 .ahk 需要通过 AutoHotkey 解释器启动
+    return q A_AhkPath q " " q A_ScriptFullPath q
+}
+
+IsAutoStartEnabled() {
+    try {
+        val := RegRead(AutoStartRegKey, AutoStartRegValue)
+        return val != ""
+    } catch {
+        return false
+    }
+}
+
+ToggleAutoStart(*) {
+    T := L[CurrentLang]
+    try {
+        if IsAutoStartEnabled() {
+            RegDelete(AutoStartRegKey, AutoStartRegValue)
+        } else {
+            RegWrite(GetAutoStartCommand(), "REG_SZ", AutoStartRegKey, AutoStartRegValue)
+        }
+    } catch as err {
+        MsgBox(Format(T["AutoStartFailed"], err.Message), T["Manager"], "IconX")
+        return
+    }
+    UpdateTrayMenu()
 }
 
 ; ==========================================
